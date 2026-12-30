@@ -18,7 +18,9 @@ public sealed class SqliteSchemaMigrator
     public const string BacktestAndOutcomesMigrationName = "003_M1_BacktestAndOutcomes";
     public const int RiskExecutionMigrationVersion = 4;
     public const string RiskExecutionMigrationName = "004_M2_RiskExecutionAndBroker";
-    public const int LatestMigrationVersion = RiskExecutionMigrationVersion;
+    public const int LlmBudgetMigrationVersion = 5;
+    public const string LlmBudgetMigrationName = "005_M3_LlmBudgetAndForwardRuns";
+    public const int LatestMigrationVersion = LlmBudgetMigrationVersion;
 
     private const string CreateSchemaMigrationsSql = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -342,12 +344,42 @@ public sealed class SqliteSchemaMigrator
         END;
         """;
 
+    private const string Migration005Sql = """
+        CREATE TABLE llm_cost_ledger (
+            entry_id TEXT PRIMARY KEY,
+            run_id TEXT NULL,
+            symbol TEXT NOT NULL,
+            as_of TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            prompt_version TEXT NOT NULL,
+            status TEXT NOT NULL,
+            cost_usd TEXT NOT NULL,
+            is_stub INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_llm_cost_ledger_recorded_at ON llm_cost_ledger(recorded_at);
+
+        CREATE TRIGGER trg_llm_cost_ledger_no_update
+        BEFORE UPDATE ON llm_cost_ledger
+        BEGIN
+            SELECT RAISE(ABORT, 'Table llm_cost_ledger is append-only');
+        END;
+
+        CREATE TRIGGER trg_llm_cost_ledger_no_delete
+        BEFORE DELETE ON llm_cost_ledger
+        BEGIN
+            SELECT RAISE(ABORT, 'Table llm_cost_ledger is append-only');
+        END;
+        """;
+
     private static readonly MigrationDefinition[] Migrations =
     [
         new(InitialMigrationVersion, InitialMigrationName, Migration001Sql),
         new(ManifestAndIngestedAtMigrationVersion, ManifestAndIngestedAtMigrationName, Migration002Sql),
         new(BacktestAndOutcomesMigrationVersion, BacktestAndOutcomesMigrationName, Migration003Sql),
-        new(RiskExecutionMigrationVersion, RiskExecutionMigrationName, Migration004Sql)
+        new(RiskExecutionMigrationVersion, RiskExecutionMigrationName, Migration004Sql),
+        new(LlmBudgetMigrationVersion, LlmBudgetMigrationName, Migration005Sql)
     ];
 
     private readonly SqliteConnectionFactory _connectionFactory;

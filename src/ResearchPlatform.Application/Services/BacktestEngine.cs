@@ -453,7 +453,11 @@ public sealed class BacktestEngine
                 var proposedWeight = quantTargetWeight;
                 var wasLlmRejected = false;
 
-                if ((arm == ExperimentArm.A3TradingAgentsOnly || arm == ExperimentArm.A4QuantPlusLlm) && _llmHook is not null)
+                var shouldInvokeLlm = _llmHook is not null && (
+                    arm == ExperimentArm.A3TradingAgentsOnly
+                    || (arm == ExperimentArm.A4QuantPlusLlm && quantTargetWeight > currentWeight));
+
+                if (shouldInvokeLlm && _llmHook is not null)
                 {
                     var symNews = snapshot.NewsItems
                         .Where(n => n.Symbols.Count == 0 || n.Symbols.Contains(sym, StringComparer.OrdinalIgnoreCase))

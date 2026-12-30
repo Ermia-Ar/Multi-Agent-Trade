@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "multi-agent-trade-research": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--no-build",
+        "--project",
+        "src/ResearchPlatform.McpServer/ResearchPlatform.McpServer.csproj"
+      ],
+      "env": {
+        "RESEARCH_DB_PATH": "data/research_platform.db"
+      }
+    }
+  }
+}
