@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ResearchPlatform.Domain\ResearchPlatform.Domain.csproj" />
+    <ProjectReference Include="..\ResearchPlatform.Application\ResearchPlatform.Application.csproj" />
+    <ProjectReference Include="..\ResearchPlatform.Infrastructure\ResearchPlatform.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

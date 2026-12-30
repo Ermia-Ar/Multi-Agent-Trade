@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\src\ResearchPlatform.Domain\ResearchPlatform.Domain.csproj" />
     <ProjectReference Include="..\..\src\ResearchPlatform.Application\ResearchPlatform.Application.csproj" />
     <ProjectReference Include="..\..\src\ResearchPlatform.Infrastructure\ResearchPlatform.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ResearchPlatform.Cli\ResearchPlatform.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
