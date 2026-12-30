@@ -247,7 +247,7 @@ public sealed class ForwardRunnerAndCliM4Tests
             // 1. migrate
             var (code, stdout, stderr) = await RunCliAsync(cliDll, "migrate", "--db", dbPath);
             Assert.Equal(0, code);
-            Assert.Contains("\"schema_version\": 5", stdout);
+            Assert.Contains("\"schema_version\": 6", stdout);
             Assert.True(string.IsNullOrWhiteSpace(stderr));
 
             // 2. import-bars & import-news
@@ -351,6 +351,7 @@ public sealed class ForwardRunnerAndCliM4Tests
         {
             psi.ArgumentList.Add(a);
         }
+        psi.Environment["LLM_BASE_URL"] = "";
         psi.Environment["LLM_API_KEY"] = "";
         psi.Environment["OPENAI_API_KEY"] = "";
         psi.Environment["ANTHROPIC_API_KEY"] = "";

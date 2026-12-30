@@ -53,6 +53,7 @@ public static class Program
                 "forward-run" => await RunForwardRunAsync(opts).ConfigureAwait(false),
                 "portfolio" => await RunPortfolioAsync(opts).ConfigureAwait(false),
                 "decision-log" => await RunDecisionLogAsync(opts).ConfigureAwait(false),
+                "llm-smoke-test" => await RunLlmSmokeTestAsync(opts).ConfigureAwait(false),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'. Run with --help to see available commands.")
             };
         }
@@ -63,13 +64,101 @@ public static class Program
         }
     }
 
-    private static string?[] CollectConfiguredSecrets() =>
-    [
-        Environment.GetEnvironmentVariable("LLM_API_KEY"),
-        Environment.GetEnvironmentVariable("OPENAI_API_KEY"),
-        Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY"),
-        Environment.GetEnvironmentVariable("GOOGLE_API_KEY")
-    ];
+    private static string?[] CollectConfiguredSecrets()
+    {
+        var secrets = new List<string?>
+        {
+            Environment.GetEnvironmentVariable("LLM_API_KEY"),
+            Environment.GetEnvironmentVariable("OPENAI_COMPATIBLE_API_KEY"),
+            Environment.GetEnvironmentVariable("OPENAI_API_KEY"),
+            Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY"),
+            Environment.GetEnvironmentVariable("GOOGLE_API_KEY")
+        };
+
+        var baseUrl = Environment.GetEnvironmentVariable("LLM_BASE_URL");
+        if (!string.IsNullOrWhiteSpace(baseUrl)
+            && Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri))
+        {
+            if (!string.IsNullOrEmpty(uri.UserInfo))
+            {
+                foreach (var part in uri.UserInfo.Split(':', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    secrets.Add(part);
+                    var decoded = Uri.UnescapeDataString(part);
+                    if (!string.Equals(decoded, part, StringComparison.Ordinal))
+                    {
+                        secrets.Add(decoded);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(uri.Query) && uri.Query.Length > 1)
+            {
+                var q = uri.Query[1..];
+                secrets.Add(q);
+                var decodedQ = Uri.UnescapeDataString(q);
+                if (!string.Equals(decodedQ, q, StringComparison.Ordinal))
+                {
+                    secrets.Add(decodedQ);
+                }
+            }
+        }
+
+        return secrets.ToArray();
+    }
+
+    private static async Task<int> RunLlmSmokeTestAsync(Dictionary<string, string?> opts)
+    {
+        var hasDb = opts.TryGetValue("db", out var dbPath) && !string.IsNullOrWhiteSpace(dbPath);
+        if (hasDb)
+        {
+            var ctx = await CreateContextAsync(dbPath!.Trim(), forceStubLlm: false).ConfigureAwait(false);
+            var guard = new LlmBudgetGuard(ctx.LlmCostRepo);
+            var (allowed, _, _, blockReason) = await guard.CheckBudgetAsync().ConfigureAwait(false);
+            var nowUtc = UtcTimestamp.NormalizeUtc(DateTimeOffset.UtcNow);
+            if (!allowed)
+            {
+                var blocked = new LlmSmokeTestResult(
+                    Ok: false,
+                    Provider: "budget-guard",
+                    EndpointHost: "budget-guard",
+                    Model: "budget-guard",
+                    InputUsdPer1M: 0m,
+                    OutputUsdPer1M: 0m,
+                    QuickBaseUrlVerified: false,
+                    DeepBaseUrlVerified: false,
+                    ToolCallingOk: false,
+                    ToolCallingDetail: string.Empty,
+                    StructuredOutputOk: false,
+                    StructuredOutputDetail: string.Empty,
+                    InputTokens: 0,
+                    OutputTokens: 0,
+                    CostUsd: 0m,
+                    Errors: [blockReason!]);
+                await ctx.LlmCostRepo.AppendCostEntryAsync(new LlmCostLedgerEntry(
+                    Guid.NewGuid(), null, "SMOKE_TEST", nowUtc, "budget-guard", "budget-guard",
+                    "smoke-test-v1", "INVALID", 0m, IsStub: false, nowUtc,
+                    "budget-guard", 0m, 0m)).ConfigureAwait(false);
+                WriteJson(blocked);
+                return 1;
+            }
+
+            var adapter = new PythonTradingAgentsAdapter(forceStub: false);
+            var report = await adapter.RunSmokeTestAsync().ConfigureAwait(false);
+            await ctx.LlmCostRepo.AppendCostEntryAsync(new LlmCostLedgerEntry(
+                Guid.NewGuid(), null, "SMOKE_TEST", nowUtc, report.Provider, report.Model,
+                "smoke-test-v1", report.Ok ? "OK" : "INVALID", report.CostUsd, IsStub: false,
+                UtcTimestamp.NormalizeUtc(DateTimeOffset.UtcNow),
+                report.EndpointHost, report.InputUsdPer1M, report.OutputUsdPer1M)).ConfigureAwait(false);
+            WriteJson(report);
+            return report.Ok ? 0 : 1;
+        }
+
+        var standalone = new PythonTradingAgentsAdapter(forceStub: false);
+        var standaloneReport = await standalone.RunSmokeTestAsync().ConfigureAwait(false);
+        WriteJson(standaloneReport);
+        return standaloneReport.Ok ? 0 : 1;
+    }
 
     private static async Task<int> RunMigrateAsync(Dictionary<string, string?> opts)
     {
@@ -396,6 +485,7 @@ public static class Program
               forward-run   --db <path> --as-of <ISO-8601-UTC> [--arm A0_SPY|A0_EW|A1|A2|A3|A4] [--quant-arm A1|A2] [--expected-date yyyy-MM-dd] [--weekly-only] [--dry-run] [--stub-llm]
               portfolio     --db <path> [--account paper-default]
               decision-log  --db <path> [--run-id <uuid>] [--limit 20]
+              llm-smoke-test [--db <path>]
               kill-switch status  --db <path>
               kill-switch trigger --db <path> --reason <text> [--operator <name>]
               kill-switch reset   --db <path> --operator <name> --reason <text>

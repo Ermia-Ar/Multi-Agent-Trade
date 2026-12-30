@@ -83,6 +83,7 @@ public sealed class McpServerTests
                 EnvironmentVariables = new Dictionary<string, string?>
                 {
                     ["RESEARCH_DB_PATH"] = dbPath,
+                    ["LLM_BASE_URL"] = "",
                     ["LLM_API_KEY"] = "",
                     ["OPENAI_API_KEY"] = "",
                     ["ANTHROPIC_API_KEY"] = "",

@@ -149,7 +149,10 @@ public sealed class DecisionAndContractsTests
             Model: "gpt-test",
             PromptVersion: "news-risk-v1",
             CostUsd: 0.0123m,
-            Status: "OK");
+            Status: "OK",
+            EndpointHost: "127.0.0.1:8000",
+            InputUsdPer1M: 0.5m,
+            OutputUsdPer1M: 1.5m);
 
         var json = JsonSerializer.Serialize(assessment);
         using var doc = JsonDocument.Parse(json);
@@ -157,7 +160,21 @@ public sealed class DecisionAndContractsTests
 
         var propertyNames = root.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(
-            ["as_of", "cost_usd", "model", "prompt_version", "reasons", "run_id", "source_ids", "stance", "status", "symbol"],
+            [
+                "as_of",
+                "cost_usd",
+                "endpoint_host",
+                "input_usd_per_1m",
+                "model",
+                "output_usd_per_1m",
+                "prompt_version",
+                "reasons",
+                "run_id",
+                "source_ids",
+                "stance",
+                "status",
+                "symbol"
+            ],
             propertyNames);
 
         var roundTripped = JsonSerializer.Deserialize<LlmAssessment>(json);
@@ -172,6 +189,9 @@ public sealed class DecisionAndContractsTests
         Assert.Equal(assessment.PromptVersion, roundTripped.PromptVersion);
         Assert.Equal(assessment.CostUsd, roundTripped.CostUsd);
         Assert.Equal(assessment.Status, roundTripped.Status);
+        Assert.Equal(assessment.EndpointHost, roundTripped.EndpointHost);
+        Assert.Equal(assessment.InputUsdPer1M, roundTripped.InputUsdPer1M);
+        Assert.Equal(assessment.OutputUsdPer1M, roundTripped.OutputUsdPer1M);
     }
 
     [Fact]

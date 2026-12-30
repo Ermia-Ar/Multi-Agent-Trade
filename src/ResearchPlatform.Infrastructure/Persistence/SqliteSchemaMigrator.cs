@@ -20,7 +20,9 @@ public sealed class SqliteSchemaMigrator
     public const string RiskExecutionMigrationName = "004_M2_RiskExecutionAndBroker";
     public const int LlmBudgetMigrationVersion = 5;
     public const string LlmBudgetMigrationName = "005_M3_LlmBudgetAndForwardRuns";
-    public const int LatestMigrationVersion = LlmBudgetMigrationVersion;
+    public const int LlmEndpointMetadataMigrationVersion = 6;
+    public const string LlmEndpointMetadataMigrationName = "006_M4_LlmEndpointAndPricingMetadata";
+    public const int LatestMigrationVersion = LlmEndpointMetadataMigrationVersion;
 
     private const string CreateSchemaMigrationsSql = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -373,13 +375,20 @@ public sealed class SqliteSchemaMigrator
         END;
         """;
 
+    private const string Migration006Sql = """
+        ALTER TABLE llm_cost_ledger ADD COLUMN endpoint_host TEXT NULL;
+        ALTER TABLE llm_cost_ledger ADD COLUMN input_usd_per_1m TEXT NULL;
+        ALTER TABLE llm_cost_ledger ADD COLUMN output_usd_per_1m TEXT NULL;
+        """;
+
     private static readonly MigrationDefinition[] Migrations =
     [
         new(InitialMigrationVersion, InitialMigrationName, Migration001Sql),
         new(ManifestAndIngestedAtMigrationVersion, ManifestAndIngestedAtMigrationName, Migration002Sql),
         new(BacktestAndOutcomesMigrationVersion, BacktestAndOutcomesMigrationName, Migration003Sql),
         new(RiskExecutionMigrationVersion, RiskExecutionMigrationName, Migration004Sql),
-        new(LlmBudgetMigrationVersion, LlmBudgetMigrationName, Migration005Sql)
+        new(LlmBudgetMigrationVersion, LlmBudgetMigrationName, Migration005Sql),
+        new(LlmEndpointMetadataMigrationVersion, LlmEndpointMetadataMigrationName, Migration006Sql)
     ];
 
     private readonly SqliteConnectionFactory _connectionFactory;

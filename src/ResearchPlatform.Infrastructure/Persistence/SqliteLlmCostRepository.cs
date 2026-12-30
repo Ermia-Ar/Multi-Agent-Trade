@@ -23,11 +23,13 @@ public sealed class SqliteLlmCostRepository : ILlmCostRepository
         cmd.CommandText = """
             INSERT INTO llm_cost_ledger (
                 entry_id, run_id, symbol, as_of, provider, model, prompt_version,
-                status, cost_usd, is_stub, recorded_at
+                status, cost_usd, is_stub, recorded_at,
+                endpoint_host, input_usd_per_1m, output_usd_per_1m
             )
             VALUES (
                 @entry_id, @run_id, @symbol, @as_of, @provider, @model, @prompt_version,
-                @status, @cost_usd, @is_stub, @recorded_at
+                @status, @cost_usd, @is_stub, @recorded_at,
+                @endpoint_host, @input_usd_per_1m, @output_usd_per_1m
             );
             """;
         cmd.Parameters.AddWithValue("@entry_id", entry.EntryId.ToString("D"));
@@ -41,6 +43,13 @@ public sealed class SqliteLlmCostRepository : ILlmCostRepository
         cmd.Parameters.AddWithValue("@cost_usd", entry.CostUsd.ToString(CultureInfo.InvariantCulture));
         cmd.Parameters.AddWithValue("@is_stub", entry.IsStub ? 1L : 0L);
         cmd.Parameters.AddWithValue("@recorded_at", UtcTimestamp.FormatCanonicalUtc(entry.RecordedAtUtc));
+        cmd.Parameters.AddWithValue("@endpoint_host", (object?)entry.EndpointHost ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(
+            "@input_usd_per_1m",
+            entry.InputUsdPer1M.HasValue ? entry.InputUsdPer1M.Value.ToString(CultureInfo.InvariantCulture) : DBNull.Value);
+        cmd.Parameters.AddWithValue(
+            "@output_usd_per_1m",
+            entry.OutputUsdPer1M.HasValue ? entry.OutputUsdPer1M.Value.ToString(CultureInfo.InvariantCulture) : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -65,7 +74,8 @@ public sealed class SqliteLlmCostRepository : ILlmCostRepository
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = """
             SELECT entry_id, run_id, symbol, as_of, provider, model, prompt_version,
-                   status, cost_usd, is_stub, recorded_at
+                   status, cost_usd, is_stub, recorded_at,
+                   endpoint_host, input_usd_per_1m, output_usd_per_1m
             FROM llm_cost_ledger
             ORDER BY recorded_at DESC
             LIMIT @limit;
@@ -87,7 +97,10 @@ public sealed class SqliteLlmCostRepository : ILlmCostRepository
                 reader.GetString(7),
                 decimal.Parse(reader.GetString(8), CultureInfo.InvariantCulture),
                 reader.GetInt64(9) != 0L,
-                UtcTimestamp.ParseExplicitOffsetUtc(reader.GetString(10))));
+                UtcTimestamp.ParseExplicitOffsetUtc(reader.GetString(10)),
+                reader.IsDBNull(11) ? null : reader.GetString(11),
+                reader.IsDBNull(12) ? null : decimal.Parse(reader.GetString(12), CultureInfo.InvariantCulture),
+                reader.IsDBNull(13) ? null : decimal.Parse(reader.GetString(13), CultureInfo.InvariantCulture)));
         }
 
         return list;

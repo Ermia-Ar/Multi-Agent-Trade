@@ -15,4 +15,7 @@ public sealed record LlmAssessment(
     [property: JsonPropertyName("model")] string Model,
     [property: JsonPropertyName("prompt_version")] string PromptVersion,
     [property: JsonPropertyName("cost_usd")] decimal CostUsd,
-    [property: JsonPropertyName("status")] string Status);
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("endpoint_host")] string? EndpointHost = null,
+    [property: JsonPropertyName("input_usd_per_1m")] decimal? InputUsdPer1M = null,
+    [property: JsonPropertyName("output_usd_per_1m")] decimal? OutputUsdPer1M = null);

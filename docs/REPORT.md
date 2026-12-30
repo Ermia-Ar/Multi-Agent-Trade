@@ -18,7 +18,7 @@ Clean Architecture implemented in `.NET 10` (`net10.0`, `Nullable=enable`, `Trea
 | Application | `src/ResearchPlatform.Application/` | Ports (`IMarketDataProvider`, `INewsDataProvider`, `IPointInTimeDataRepository`, `IDecisionLogRepository`, `IQuantSignalGenerator`, `IOutcomeRepository`, `IExperimentRepository`, `IKillSwitchReader`/`IKillSwitchStore`/`IManualKillSwitchAdmin`, `IRiskLogRepository`, `IOrderRepository`, `IPortfolioRepository`, `ISimulatedBroker`, `ILlmCostRepository`, `ILlmAssessmentProvider`) and services (`DataIngestionService`, `DecisionLogService`, `BacktestEngine`, `ExecutionEngine`, `LlmBudgetGuard`, `LlmAssessmentService`, `ExperimentComparisonService`, `DailyForwardRunner`). |
 | Infrastructure | `src/ResearchPlatform.Infrastructure/` | RFC-4180 CSV providers (`CsvMarketDataProvider`, `CsvNewsDataProvider`), versioned SQLite persistence (`Microsoft.Data.Sqlite`), `EnvironmentSecretProvider`, isolated Python bridges (`PythonXgBoostSignalGenerator`, `PythonTradingAgentsAdapter`). |
 | MCP Server | `src/ResearchPlatform.McpServer/` | Official C# MCP SDK (`ModelContextProtocol` `2.5.0`) over `stdio` transport; all `ILogger` logs routed strictly to `stderr`; exposes **exact 6 `TDD §12` tools** only. |
-| Operator CLI | `src/ResearchPlatform.Cli/` | Standalone operator console for migrations, CSV ingestion, backtests, comparisons, daily forward paper runs, portfolio/log inspection, and manual Kill Switch management. |
+| Operator CLI | `src/ResearchPlatform.Cli/` | Standalone operator console for migrations, CSV ingestion, backtests, comparisons, `llm-smoke-test`, daily forward paper runs, portfolio/log inspection, and manual Kill Switch management. |
 | Python Services | `python/xgboost_service/`, `python/trading_agents_service/` | Isolated Python `3.12.16` venv (`python/.venv`) strictly for walk-forward `XGBoost` (`A2`) and `TradingAgents v0.7.1` news-only assessments (`A3`/`A4`). |
 
 ### Milestone Commit History
@@ -26,7 +26,8 @@ Clean Architecture implemented in `.NET 10` (`net10.0`, `Nullable=enable`, `Trea
 - `688fda8` — **M1:** Event-driven daily backtester (weekly ISO-week rebalance, next-open fills, `5 bps` primary & `15 bps` sensitivity costs), `A0_SPY`, `A0_EW`, `A1` (126d momentum), `A2` (walk-forward Python `XGBoost` with purging=5 & embargo=5), PIT restatement fixes, and look-ahead tests.
 - `2f81086` — **M2:** Deterministic `RiskRules`, persistent `Kill Switch` (DD >= 15%, reconciliation mismatch, 3 consecutive execution errors, manual trigger; **manual reset only**), idempotent `ExecutionEngine`, and `SqliteSimulatedBroker`.
 - `c2cced3` — **M3:** `TradingAgents v0.7.1` news-only adapter, `point_in_time_local` vendor routing, LangChain token-cost callback with conservative fallback pricing, `yfinance` profile lookup suppression, hard `1.00 USD/day` and `20.00 USD/month` budget guard with concurrency lock, `A3`/`A4` `SignalAggregator`, `LlmVerdictEvaluator`, C# MCP Server, and Antigravity plugin/skill configuration.
-- *(this commit)* — **M4:** `DailyForwardRunner`, `ResearchPlatform.Cli`, end-to-end integration tests (`ForwardRunnerAndCliM4Tests`), and `docs/REPORT.md`.
+- `b3207ba` — **M4:** `DailyForwardRunner`, `ResearchPlatform.Cli`, end-to-end integration tests (`ForwardRunnerAndCliM4Tests`), and `docs/REPORT.md`.
+- *(this commit)* — Default `openai_compatible` LLM provider (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`), explicit `LLM_INPUT_USD_PER_1M`/`LLM_OUTPUT_USD_PER_1M` pricing, migration `006_M4_LlmEndpointAndPricingMetadata`, `llm-smoke-test` command, and fake loopback server tests.
 
 ### Database Schema Migrations (SQLite)
 Every connection enforces `PRAGMA foreign_keys = ON;` and `PRAGMA recursive_triggers = ON;` (`SqliteConnectionFactory`). Append-only tables carry `BEFORE UPDATE` and `BEFORE DELETE` triggers that block `UPDATE`, `DELETE`, and `INSERT OR REPLACE`:
@@ -36,18 +37,19 @@ Every connection enforces `PRAGMA foreign_keys = ON;` and `PRAGMA recursive_trig
 3. `003_M1_BacktestAndOutcomes` — isolated offline `outcomes` and `experiment_runs` (+ 4 append-only triggers).
 4. `004_M2_RiskExecutionAndBroker` — `trade_intents`, `risk_decisions`, `orders`, `kill_switch_events` (+ 8 append-only triggers), plus mutable state tables `portfolio_accounts`, `positions`, `broker_positions`.
 5. `005_M3_LlmBudgetAndForwardRuns` — `llm_cost_ledger` (+ 2 append-only triggers).
+6. `006_M4_LlmEndpointAndPricingMetadata` — adds `endpoint_host`, `input_usd_per_1m`, and `output_usd_per_1m` columns to `llm_cost_ledger`.
 
 ### Hard Safety & Reproducibility Guarantees Verified
 - **Point-in-time integrity:** All timestamps require explicit UTC offsets (`Z` or `±HH:MM`), are stored in fixed 28-char UTC format, and queries return only the latest revision with `available_at <= as_of`. Backdated/restated rows ingested later cannot alter historical `DecisionRun` reconstruction from `SnapshotManifest`.
 - **Non-bypassable Risk Engine:** `ExecutionEngine.ExecuteApprovedIntentAsync` requires a persisted `TradeIntent` and an approved `RiskDecision` matching `Symbol`, `RunId`, and direction (`Buy`/`Sell`), enforces single-side-per-intent, idempotency keys, cash sufficiency (no implicit leverage/margin), pre-execution reconciliation, and 3-error Kill Switch activation.
 - **Locked risk limits (`RiskRules`):** Max `30%`/ETF, max `100%` total exposure (Long/Flat only), max `1%` risk to `2 * ATR(20)` stop per trade, `10%` DD entry halt (exits allowed), `15%` DD Kill Switch (freezes all positions including stops), stale data blocks new entries (exits allowed).
 - **Isolated MCP surface (`ResearchPlatform.McpServer`):** Exposes **only** `run_backtest`, `compare_experiments`, `get_quant_signal`, `run_llm_assessment`, `get_portfolio`, and `get_decision_log`. DI omits `ExecutionEngine`, `ISimulatedBroker`, `IKillSwitchStore`, and `IManualKillSwitchAdmin` (`SqliteKillSwitchRepository` is bound strictly as `IKillSwitchReader`).
-- **Hard LLM budget caps (`LlmBudgetGuard`):** `1.00 USD/day` and `20.00 USD/month` UTC enforced inside a `SemaphoreSlim` critical section in `LlmAssessmentService` before every provider call, backed by append-only `llm_cost_ledger`.
+- **Default OpenAI-compatible provider & hard LLM budget caps (`LlmBudgetGuard`):** Default `LLM_PROVIDER=openai_compatible` configured strictly via `LLM_BASE_URL`, `LLM_API_KEY` (optional for keyless loopback endpoints), `LLM_MODEL`, `LLM_INPUT_USD_PER_1M`, and `LLM_OUTPUT_USD_PER_1M`. Both `quick` and `deep` TradingAgents tiers are pinned and verified against `LLM_BASE_URL` with zero silent fallback to `api.openai.com` or `OPENAI_API_KEY`. Every assessment and `llm_cost_ledger` entry records `endpoint_host` (host[:port] only, never userinfo/path/query), `model`, `input_usd_per_1m`, and `output_usd_per_1m`. Caps (`1.00 USD/day` and `20.00 USD/month` UTC) are enforced inside a `SemaphoreSlim` critical section before every provider call.
 - **LLM aggregation & Verdict Gate:**
   - `A4`: LLM multiplier (`SUPPORT=1.0`, `CAUTION=0.5`, `OPPOSE=0.0`, `TIMEOUT/INVALID=0.0`) applies **only** to positive weight increases (`w_curr + mult * (w_quant - w_curr)`). Never initiates trades or blocks exits/reductions.
   - `A3`: `SUPPORT=full`, `CAUTION=half`, `OPPOSE=0`, `TIMEOUT/INVALID=keep current`.
   - Verdict Gate (`LlmVerdictEvaluator`): Requires `>= 180` calendar days **and** `>= 30` LLM-scaled entries; otherwise returns `INCONCLUSIVE`. `KEEP` requires net Sharpe `>= quant + 0.2`, MaxDrawdown not worse, and rejected 5d mean return `<` approved 5d mean return. `REMOVE` requires both net return and net Sharpe lower than quant arm.
-- **Secret hygiene:** API keys come exclusively from environment variables (`LLM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`) and are scrubbed via `SecretRedactor` (C#) and `redact_secrets` (Python).
+- **Secret hygiene:** API keys come exclusively from environment variables (`LLM_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`) and are scrubbed via `SecretRedactor` (C#) and `redact_secrets` (Python), including any password embedded in `LLM_BASE_URL`.
 
 ### Pinned Tooling & Dependencies
 - **.NET SDK:** `10.0.115` (`net10.0`)
@@ -82,11 +84,11 @@ dotnet test MultiAgentTrade.sln --no-build --verbosity minimal
 
 | Test Assembly | Passed | Failed | Skipped | Total | Duration |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `ResearchPlatform.Domain.Tests` | 132 | 0 | 0 | 132 | 680 ms |
-| `ResearchPlatform.Application.Tests` | 13 | 0 | 0 | 13 | 590 ms |
-| `ResearchPlatform.McpServer.Tests` | 2 | 0 | 0 | 2 | 5 s |
-| `ResearchPlatform.Infrastructure.Tests` | 40 | 0 | 0 | 40 | 1 m 40 s |
-| **Total `.NET`** | **187** | **0** | **0** | **187** | — |
+| `ResearchPlatform.Domain.Tests` | 132 | 0 | 0 | 132 | ~0.7 s |
+| `ResearchPlatform.Application.Tests` | 13 | 0 | 0 | 13 | 453 ms |
+| `ResearchPlatform.McpServer.Tests` | 2 | 0 | 0 | 2 | 4 s |
+| `ResearchPlatform.Infrastructure.Tests` | 43 | 0 | 0 | 43 | 1 m 30 s |
+| **Total `.NET`** | **190** | **0** | **0** | **190** | — |
 
 ### Full Python `pytest` Suites
 ```bash
@@ -96,8 +98,8 @@ python/.venv/bin/pytest python/xgboost_service/tests python/trading_agents_servi
 | Suite | Passed | Failed | Total |
 | --- | ---: | ---: | ---: |
 | `python/xgboost_service/tests/test_xgboost_service.py` | 5 | 0 | 5 |
-| `python/trading_agents_service/tests/test_trading_agents_service.py` | 6 | 0 | 6 |
-| **Total Python** | **11** | **0** | **11** (`6.08s`) |
+| `python/trading_agents_service/tests/test_trading_agents_service.py` | 10 | 0 | 10 |
+| **Total Python** | **15** | **0** | **15** (`15.61s`) |
 
 *(Note: `dotnet test` prints a benign VSTest notice regarding `VSTEST_ARTIFACTS_DIRECTORY` due to `Microsoft.NET.Test.Sdk 17.14.1` running on VSTest `18.0.2`; zero warnings/errors are emitted.)*
 
@@ -106,8 +108,8 @@ python/.venv/bin/pytest python/xgboost_service/tests python/trading_agents_servi
 ## 3. What Is Stubbed, Unverified, Known Caveats, and User Actions Needed
 
 ### Needs User Action Before Live Forward Research
-1. **LLM API Credentials (currently stubbed):** No live LLM API calls were executed during build/test. Without an API key in environment variables (`LLM_PROVIDER`, `LLM_MODEL`, and `LLM_API_KEY` or `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`GOOGLE_API_KEY`), `python/trading_agents_service/adapter.py` runs in a clearly labelled deterministic stub mode (`is_stub = true`, `model = "stub-no-api-key"`, `cost_usd = 0.0`).
-   - Live token-usage cost tracking (`build_token_cost_callback` + conservative fallback pricing of `15.00 USD`/`60.00 USD` per 1M input/output tokens for unknown models, `0.50 USD` floor if metadata is omitted) and `yfinance` profile lookup suppression (`resolve_instrument_identity` / `get_company_profile` patching) are implemented and unit-tested, **but end-to-end live API execution against OpenAI/Anthropic/Google remains unverified until you supply a key**.
+1. **LLM Endpoint & API Credentials (currently stubbed when unconfigured):** No external paid LLM API calls were executed during build/test. When `LLM_BASE_URL` and `LLM_API_KEY` are unset under the default `openai_compatible` provider, `python/trading_agents_service/adapter.py` runs in a clearly labelled deterministic stub mode (`is_stub = true`, `endpoint_host = "stub"`, `model = "stub-no-api-key"`, `cost_usd = 0.0`).
+   - Full `TradingAgentsGraph` routing (both `quick` and `deep` tiers), explicit `LLM_INPUT_USD_PER_1M` / `LLM_OUTPUT_USD_PER_1M` token cost tracking, remote missing-price fail-loud validation, secret redaction, `endpoint_host`/`model`/price ledger persistence, and `llm-smoke-test` (tool calling + `PortfolioDecision` structured output) are verified against fake loopback OpenAI-compatible servers in both Python and `.NET`. End-to-end execution against your real remote/local model remains unverified until you run `llm-smoke-test` against it.
 2. **Real Licensed Historical Market Data & Point-in-Time News CSVs:** Only small sample fixtures (`fixtures/market_bars.csv`, `fixtures/news_items.csv`) and synthetic test generators exist in the repo. You must supply licensed daily OHLCV/`adjusted_close` CSVs for `SPY`, `TLT`, `GLD`, and `EFA` and point-in-time news CSVs with accurate explicit-UTC `available_at` timestamps.
 3. **6-Month Forward Paper-Trading Horizon:** Evaluating the `TDD §10` LLM Verdict Gate requires `>= 180` calendar days **and** `>= 30` LLM-scaled entries of actual forward paper trading. Until that sample is collected, `compare_experiments` / `LlmVerdictEvaluator` correctly returns `INCONCLUSIVE`.
 4. **Antigravity MCP Server Connection:** The workspace plugin config (`.agents/plugins/multi-agent-trade/mcp_config.json`) uses `--no-build` intentionally so MSBuild stdout never corrupts stdio JSON-RPC framing. Build once first, and for global registration across workspaces, add an absolute-path entry to `~/.gemini/config/mcp_config.json` (see Section 4).
@@ -162,17 +164,35 @@ dotnet run --no-build --project src/ResearchPlatform.Cli -- backtest \
 dotnet run --no-build --project src/ResearchPlatform.Cli -- backtest \
   --db "$DB" --arm A2 --from 2020-01-02 --to 2025-12-31
 
-# Full side-by-side comparison + LLM Verdict Gate (add --stub-llm when no API key is set)
+# Full side-by-side comparison + LLM Verdict Gate (add --stub-llm when no endpoint/key is set)
 dotnet run --no-build --project src/ResearchPlatform.Cli -- compare \
   --db "$DB" --from 2020-01-02 --to 2025-12-31 --include-a2 --quant-arm A1 --stub-llm
 ```
 
-### D. Daily Forward Paper-Trading Cycle
-Configure LLM credentials only via environment variables (never commit keys):
+### D. Daily Forward Paper-Trading Cycle & LLM Smoke Test
+The default provider is `openai_compatible` (`LLM_PROVIDER=openai_compatible`). Configure only via environment variables (never commit keys):
+
 ```bash
-export LLM_PROVIDER=openai          # openai | anthropic | google
-export LLM_MODEL=gpt-4o-mini
+# Example 1: Local keyless OpenAI-compatible server (Ollama, vLLM, LM Studio, llama.cpp)
+export LLM_BASE_URL="http://localhost:11434/v1"
+export LLM_MODEL="qwen2.5:14b"
+export LLM_INPUT_USD_PER_1M="0"
+export LLM_OUTPUT_USD_PER_1M="0"
+unset LLM_API_KEY
+
+# Example 2: Remote OpenAI-compatible endpoint (explicit pricing REQUIRED; fails loudly if unset)
+export LLM_BASE_URL="https://api.example.com/v1"
+export LLM_MODEL="your-model-id"
 export LLM_API_KEY="your-key-here"
+export LLM_INPUT_USD_PER_1M="0.15"
+export LLM_OUTPUT_USD_PER_1M="0.60"
+```
+
+Verify that both `quick` and `deep` tiers hit `LLM_BASE_URL` and that the model supports TradingAgents' `get_news` tool calling and `PortfolioDecision` structured output:
+```bash
+dotnet run --no-build --project src/ResearchPlatform.Cli -- llm-smoke-test --db "$DB"
+# Or standalone Python check:
+python/.venv/bin/python python/trading_agents_service/cli.py --smoke-test
 ```
 
 Run a post-close daily cycle (checks reconciliation, freezes PIT snapshot, checks stale data, evaluates stops daily, rebalances weekly if `--weekly-only` is passed, runs RiskEngine + simulated execution, and back-fills settled outcomes for past runs):
@@ -184,7 +204,7 @@ dotnet run --no-build --project src/ResearchPlatform.Cli -- forward-run \
   --quant-arm A1 \
   --weekly-only
 ```
-*(Omit `--stub-llm` when running live with an API key; add `--stub-llm` for offline smoke tests; add `--dry-run` to evaluate without submitting simulated orders.)*
+*(Omit `--stub-llm` when running live against your configured endpoint; add `--stub-llm` for offline deterministic runs; add `--dry-run` to evaluate without submitting simulated orders.)*
 
 Example weekday post-close `crontab -e` entry (22:15 UTC, after US market close):
 ```cron

@@ -102,10 +102,27 @@ public sealed class LlmAssessmentService : IBacktestLlmHook
                     Model: "budget-guard",
                     PromptVersion: "budget-cap-v1",
                     CostUsd: 0m,
-                    Status: "INVALID");
+                    Status: "INVALID",
+                    EndpointHost: "budget-guard",
+                    InputUsdPer1M: 0m,
+                    OutputUsdPer1M: 0m);
 
                 await _costRepository.AppendCostEntryAsync(
-                    new LlmCostLedgerEntry(Guid.NewGuid(), runId == Guid.Empty ? null : runId, normalizedSymbol, normalizedAsOf, "budget-guard", blocked.Model, blocked.PromptVersion, blocked.Status, 0m, IsStub: false, nowUtc),
+                    new LlmCostLedgerEntry(
+                        Guid.NewGuid(),
+                        runId == Guid.Empty ? null : runId,
+                        normalizedSymbol,
+                        normalizedAsOf,
+                        "budget-guard",
+                        blocked.Model,
+                        blocked.PromptVersion,
+                        blocked.Status,
+                        0m,
+                        IsStub: false,
+                        nowUtc,
+                        blocked.EndpointHost,
+                        blocked.InputUsdPer1M,
+                        blocked.OutputUsdPer1M),
                     ct).ConfigureAwait(false);
 
                 return new LlmAssessmentResult(blocked, IsStub: false, "budget-guard", blockReason);
@@ -125,7 +142,10 @@ public sealed class LlmAssessmentService : IBacktestLlmHook
                     result.Assessment.Status,
                     result.Assessment.CostUsd,
                     result.IsStub,
-                    UtcTimestamp.NormalizeUtc(_timeProvider.GetUtcNow())),
+                    UtcTimestamp.NormalizeUtc(_timeProvider.GetUtcNow()),
+                    result.Assessment.EndpointHost,
+                    result.Assessment.InputUsdPer1M,
+                    result.Assessment.OutputUsdPer1M),
                 ct).ConfigureAwait(false);
 
             return result;

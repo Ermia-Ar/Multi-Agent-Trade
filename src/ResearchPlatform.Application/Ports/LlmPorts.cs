@@ -14,7 +14,10 @@ public sealed record LlmCostLedgerEntry(
     string Status,
     decimal CostUsd,
     bool IsStub,
-    DateTimeOffset RecordedAtUtc);
+    DateTimeOffset RecordedAtUtc,
+    string? EndpointHost = null,
+    decimal? InputUsdPer1M = null,
+    decimal? OutputUsdPer1M = null);
 
 public interface ILlmCostRepository
 {
@@ -29,6 +32,24 @@ public sealed record LlmAssessmentResult(
     bool IsStub,
     string Provider,
     string? RawOutput);
+
+public sealed record LlmSmokeTestResult(
+    bool Ok,
+    string Provider,
+    string EndpointHost,
+    string Model,
+    decimal? InputUsdPer1M,
+    decimal? OutputUsdPer1M,
+    bool QuickBaseUrlVerified,
+    bool DeepBaseUrlVerified,
+    bool ToolCallingOk,
+    string ToolCallingDetail,
+    bool StructuredOutputOk,
+    string StructuredOutputDetail,
+    int InputTokens,
+    int OutputTokens,
+    decimal CostUsd,
+    IReadOnlyList<string> Errors);
 
 public interface ILlmAssessmentProvider
 {
