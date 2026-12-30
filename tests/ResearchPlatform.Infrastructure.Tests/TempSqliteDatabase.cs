@@ -12,6 +12,8 @@ internal sealed class TempSqliteDatabase : IDisposable
     public SqliteSchemaMigrator Migrator { get; }
     public SqlitePointInTimeDataRepository DataRepository { get; }
     public SqliteDecisionLogRepository DecisionLogRepository { get; }
+    public SqliteOutcomeRepository OutcomeRepository { get; }
+    public SqliteExperimentRepository ExperimentRepository { get; }
     public DecisionLogService DecisionLogService { get; }
 
     public TempSqliteDatabase(TimeProvider? timeProvider = null)
@@ -27,6 +29,8 @@ internal sealed class TempSqliteDatabase : IDisposable
         Migrator = new SqliteSchemaMigrator(ConnectionFactory, timeProvider);
         DataRepository = new SqlitePointInTimeDataRepository(ConnectionFactory, timeProvider);
         DecisionLogRepository = new SqliteDecisionLogRepository(ConnectionFactory);
+        OutcomeRepository = new SqliteOutcomeRepository(ConnectionFactory);
+        ExperimentRepository = new SqliteExperimentRepository(ConnectionFactory);
         DecisionLogService = new DecisionLogService(DataRepository, DecisionLogRepository, timeProvider);
     }
 

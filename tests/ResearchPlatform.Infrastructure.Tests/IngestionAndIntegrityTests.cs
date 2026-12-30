@@ -119,11 +119,11 @@ public sealed class IngestionAndIntegrityTests
     }
 
     [Fact]
-    public async Task SchemaMigration_IsIdempotentAndCreatesOnlyLockedM0TablesAndTenTriggers()
+    public async Task SchemaMigration_Version2_CreatesOnlyLockedM0TablesAndTenTriggers()
     {
         using var db = new TempSqliteDatabase();
-        await db.InitializeAsync();
-        await db.InitializeAsync(); // Second run must be idempotent.
+        await db.Migrator.MigrateToVersionAsync(2);
+        await db.Migrator.MigrateToVersionAsync(2); // Idempotent.
 
         await using var connection = await db.ConnectionFactory.CreateOpenConnectionAsync();
 
@@ -218,8 +218,8 @@ public sealed class IngestionAndIntegrityTests
         }
 
         // Upgrade to v2 and verify idempotency.
-        await db.Migrator.MigrateAsync();
-        await db.Migrator.MigrateAsync();
+        await db.Migrator.MigrateToVersionAsync(2);
+        await db.Migrator.MigrateToVersionAsync(2);
 
         await using (var connection = await db.ConnectionFactory.CreateOpenConnectionAsync())
         {

@@ -14,7 +14,9 @@ public sealed class SqliteSchemaMigrator
     public const string InitialMigrationName = "001_M0_Initial";
     public const int ManifestAndIngestedAtMigrationVersion = 2;
     public const string ManifestAndIngestedAtMigrationName = "002_M0_SnapshotManifestAndIngestedAt";
-    public const int LatestMigrationVersion = ManifestAndIngestedAtMigrationVersion;
+    public const int BacktestAndOutcomesMigrationVersion = 3;
+    public const string BacktestAndOutcomesMigrationName = "003_M1_BacktestAndOutcomes";
+    public const int LatestMigrationVersion = BacktestAndOutcomesMigrationVersion;
 
     private const string CreateSchemaMigrationsSql = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -154,10 +156,72 @@ public sealed class SqliteSchemaMigrator
         END;
         """;
 
+    private const string Migration003Sql = """
+        CREATE TABLE outcomes (
+            outcome_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            as_of TEXT NOT NULL,
+            reference_date TEXT NOT NULL,
+            return_1d TEXT NULL,
+            return_5d TEXT NULL,
+            return_20d TEXT NULL,
+            was_rejected INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES decision_runs(run_id)
+        );
+        CREATE INDEX idx_outcomes_run_id ON outcomes(run_id);
+        CREATE INDEX idx_outcomes_symbol_ref_date ON outcomes(symbol, reference_date);
+
+        CREATE TABLE experiment_runs (
+            experiment_id TEXT PRIMARY KEY,
+            arm TEXT NOT NULL,
+            strategy_version TEXT NOT NULL,
+            from_date TEXT NOT NULL,
+            to_date TEXT NOT NULL,
+            cost_bps TEXT NOT NULL,
+            net_return TEXT NOT NULL,
+            sharpe_ratio TEXT NOT NULL,
+            max_drawdown TEXT NOT NULL,
+            turnover TEXT NOT NULL,
+            trading_cost_usd TEXT NOT NULL,
+            llm_cost_usd TEXT NOT NULL,
+            metrics_json TEXT NOT NULL,
+            is_synthetic_data INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_experiment_runs_arm ON experiment_runs(arm);
+
+        CREATE TRIGGER trg_outcomes_no_update
+        BEFORE UPDATE ON outcomes
+        BEGIN
+            SELECT RAISE(ABORT, 'Table outcomes is append-only');
+        END;
+
+        CREATE TRIGGER trg_outcomes_no_delete
+        BEFORE DELETE ON outcomes
+        BEGIN
+            SELECT RAISE(ABORT, 'Table outcomes is append-only');
+        END;
+
+        CREATE TRIGGER trg_experiment_runs_no_update
+        BEFORE UPDATE ON experiment_runs
+        BEGIN
+            SELECT RAISE(ABORT, 'Table experiment_runs is append-only');
+        END;
+
+        CREATE TRIGGER trg_experiment_runs_no_delete
+        BEFORE DELETE ON experiment_runs
+        BEGIN
+            SELECT RAISE(ABORT, 'Table experiment_runs is append-only');
+        END;
+        """;
+
     private static readonly MigrationDefinition[] Migrations =
     [
         new(InitialMigrationVersion, InitialMigrationName, Migration001Sql),
-        new(ManifestAndIngestedAtMigrationVersion, ManifestAndIngestedAtMigrationName, Migration002Sql)
+        new(ManifestAndIngestedAtMigrationVersion, ManifestAndIngestedAtMigrationName, Migration002Sql),
+        new(BacktestAndOutcomesMigrationVersion, BacktestAndOutcomesMigrationName, Migration003Sql)
     ];
 
     private readonly SqliteConnectionFactory _connectionFactory;
