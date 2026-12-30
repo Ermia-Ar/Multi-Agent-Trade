@@ -14,6 +14,11 @@ internal sealed class TempSqliteDatabase : IDisposable
     public SqliteDecisionLogRepository DecisionLogRepository { get; }
     public SqliteOutcomeRepository OutcomeRepository { get; }
     public SqliteExperimentRepository ExperimentRepository { get; }
+    public SqliteKillSwitchRepository KillSwitchRepository { get; }
+    public SqliteRiskLogRepository RiskLogRepository { get; }
+    public SqliteOrderRepository OrderRepository { get; }
+    public SqlitePortfolioRepository PortfolioRepository { get; }
+    public SqliteSimulatedBroker SimulatedBroker { get; }
     public DecisionLogService DecisionLogService { get; }
 
     public TempSqliteDatabase(TimeProvider? timeProvider = null)
@@ -31,6 +36,11 @@ internal sealed class TempSqliteDatabase : IDisposable
         DecisionLogRepository = new SqliteDecisionLogRepository(ConnectionFactory);
         OutcomeRepository = new SqliteOutcomeRepository(ConnectionFactory);
         ExperimentRepository = new SqliteExperimentRepository(ConnectionFactory);
+        KillSwitchRepository = new SqliteKillSwitchRepository(ConnectionFactory, timeProvider);
+        RiskLogRepository = new SqliteRiskLogRepository(ConnectionFactory);
+        OrderRepository = new SqliteOrderRepository(ConnectionFactory);
+        PortfolioRepository = new SqlitePortfolioRepository(ConnectionFactory, timeProvider);
+        SimulatedBroker = new SqliteSimulatedBroker(ConnectionFactory, timeProvider);
         DecisionLogService = new DecisionLogService(DataRepository, DecisionLogRepository, timeProvider);
     }
 

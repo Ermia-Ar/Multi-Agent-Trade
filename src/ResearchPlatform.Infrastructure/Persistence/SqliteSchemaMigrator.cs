@@ -16,7 +16,9 @@ public sealed class SqliteSchemaMigrator
     public const string ManifestAndIngestedAtMigrationName = "002_M0_SnapshotManifestAndIngestedAt";
     public const int BacktestAndOutcomesMigrationVersion = 3;
     public const string BacktestAndOutcomesMigrationName = "003_M1_BacktestAndOutcomes";
-    public const int LatestMigrationVersion = BacktestAndOutcomesMigrationVersion;
+    public const int RiskExecutionMigrationVersion = 4;
+    public const string RiskExecutionMigrationName = "004_M2_RiskExecutionAndBroker";
+    public const int LatestMigrationVersion = RiskExecutionMigrationVersion;
 
     private const string CreateSchemaMigrationsSql = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -217,11 +219,135 @@ public sealed class SqliteSchemaMigrator
         END;
         """;
 
+    private const string Migration004Sql = """
+        CREATE TABLE trade_intents (
+            intent_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            current_weight TEXT NOT NULL,
+            target_weight TEXT NOT NULL,
+            stop_distance_pct TEXT NULL,
+            stop_price TEXT NULL,
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (run_id) REFERENCES decision_runs(run_id)
+        );
+        CREATE INDEX idx_trade_intents_run_id ON trade_intents(run_id);
+
+        CREATE TABLE risk_decisions (
+            intent_id TEXT PRIMARY KEY,
+            approved INTEGER NOT NULL,
+            approved_weight TEXT NOT NULL,
+            violated_rules_json TEXT NOT NULL,
+            decided_at TEXT NOT NULL,
+            FOREIGN KEY (intent_id) REFERENCES trade_intents(intent_id)
+        );
+
+        CREATE TABLE orders (
+            order_id TEXT PRIMARY KEY,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            intent_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            quantity TEXT NOT NULL,
+            expected_price TEXT NOT NULL,
+            fill_price TEXT NULL,
+            fee_usd TEXT NOT NULL,
+            status TEXT NOT NULL,
+            error_message TEXT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (intent_id) REFERENCES trade_intents(intent_id)
+        );
+        CREATE INDEX idx_orders_intent_id ON orders(intent_id);
+
+        CREATE TABLE kill_switch_events (
+            event_id TEXT PRIMARY KEY,
+            action TEXT NOT NULL,
+            trigger_type TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            operator_name TEXT NULL,
+            occurred_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_kill_switch_events_occurred_at ON kill_switch_events(occurred_at);
+
+        CREATE TABLE portfolio_accounts (
+            account_id TEXT PRIMARY KEY,
+            cash_usd TEXT NOT NULL,
+            peak_equity_usd TEXT NOT NULL,
+            consecutive_exec_errors INTEGER NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE positions (
+            symbol TEXT PRIMARY KEY,
+            quantity TEXT NOT NULL,
+            average_price TEXT NOT NULL,
+            stop_price TEXT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE broker_positions (
+            symbol TEXT PRIMARY KEY,
+            quantity TEXT NOT NULL,
+            average_price TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TRIGGER trg_trade_intents_no_update
+        BEFORE UPDATE ON trade_intents
+        BEGIN
+            SELECT RAISE(ABORT, 'Table trade_intents is append-only');
+        END;
+
+        CREATE TRIGGER trg_trade_intents_no_delete
+        BEFORE DELETE ON trade_intents
+        BEGIN
+            SELECT RAISE(ABORT, 'Table trade_intents is append-only');
+        END;
+
+        CREATE TRIGGER trg_risk_decisions_no_update
+        BEFORE UPDATE ON risk_decisions
+        BEGIN
+            SELECT RAISE(ABORT, 'Table risk_decisions is append-only');
+        END;
+
+        CREATE TRIGGER trg_risk_decisions_no_delete
+        BEFORE DELETE ON risk_decisions
+        BEGIN
+            SELECT RAISE(ABORT, 'Table risk_decisions is append-only');
+        END;
+
+        CREATE TRIGGER trg_orders_no_update
+        BEFORE UPDATE ON orders
+        BEGIN
+            SELECT RAISE(ABORT, 'Table orders is append-only');
+        END;
+
+        CREATE TRIGGER trg_orders_no_delete
+        BEFORE DELETE ON orders
+        BEGIN
+            SELECT RAISE(ABORT, 'Table orders is append-only');
+        END;
+
+        CREATE TRIGGER trg_kill_switch_events_no_update
+        BEFORE UPDATE ON kill_switch_events
+        BEGIN
+            SELECT RAISE(ABORT, 'Table kill_switch_events is append-only');
+        END;
+
+        CREATE TRIGGER trg_kill_switch_events_no_delete
+        BEFORE DELETE ON kill_switch_events
+        BEGIN
+            SELECT RAISE(ABORT, 'Table kill_switch_events is append-only');
+        END;
+        """;
+
     private static readonly MigrationDefinition[] Migrations =
     [
         new(InitialMigrationVersion, InitialMigrationName, Migration001Sql),
         new(ManifestAndIngestedAtMigrationVersion, ManifestAndIngestedAtMigrationName, Migration002Sql),
-        new(BacktestAndOutcomesMigrationVersion, BacktestAndOutcomesMigrationName, Migration003Sql)
+        new(BacktestAndOutcomesMigrationVersion, BacktestAndOutcomesMigrationName, Migration003Sql),
+        new(RiskExecutionMigrationVersion, RiskExecutionMigrationName, Migration004Sql)
     ];
 
     private readonly SqliteConnectionFactory _connectionFactory;

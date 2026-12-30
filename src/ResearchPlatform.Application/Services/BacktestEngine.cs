@@ -266,7 +266,7 @@ public sealed class BacktestEngine
             var isRebalanceDay = rebalanceDates.Contains(date);
             var stoppedSymbols = new HashSet<string>(StringComparer.Ordinal);
 
-            if (arm != ExperimentArm.A0Spy && arm != ExperimentArm.A0EqualWeight && activeStops.Count > 0)
+            if (arm != ExperimentArm.A0Spy && arm != ExperimentArm.A0EqualWeight && activeStops.Count > 0 && !killSwitchActive)
             {
                 var stopBars = await _dataRepository
                     .GetMarketBarsAsOfAsync(asOfUtc, activeStops.Keys.ToArray(), fromDate: date, toDate: date, ct: ct)
